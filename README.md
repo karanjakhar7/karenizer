@@ -1,91 +1,83 @@
-# ⚡ KARENIZER
+# ⚡ Karenizer
 
-Transform your grievances into legendary Karen-level complaint letters.
+Turn a customer-service mishap into a draft complaint letter. Enter a
+company, describe what happened, pick a category and slide from **Politely
+Disappointed** to **PEAK KAREN**. Copy the result from the browser. The app
+doesn't send letters.
 
-Users describe what went wrong, pick a Karen intensity level (0 = politely disappointed → 5 = PEAK KAREN), and the app drafts a dramatic complaint letter via LiteLLM.
+The upper levels are satire. They can add demands and claims you didn't
+supply. Review the facts before sharing a draft. The configured model
+provider receives the company, category and grievance, so leave out personal
+information, account numbers and payment details.
 
-## Stack
+## Run locally
 
-- **FastAPI** — Python web framework
-- **LiteLLM** — unified LLM gateway (supports OpenAI, Anthropic, Gemini, and more)
-- **Jinja2** — HTML templating
-- **uv** — package manager
-- **Vercel** — deployment (Python serverless via `@vercel/python`)
-
-## Local Development
-
-### 1. Install dependencies
+Use Python 3.11+ and [uv](https://github.com/astral-sh/uv) from the project
+root. You can check the form and API without a provider key.
 
 ```bash
 uv sync
+uv run uvicorn app.main:app --reload
 ```
 
-### 2. Configure environment
+Open [the form](http://127.0.0.1:8000/) or [the API docs](http://127.0.0.1:8000/docs).
+For a check without a model call, send an empty JSON object to the API.
+Expect HTTP 422 with the missing required fields.
+
+```sh
+curl -i http://127.0.0.1:8000/api/generate -H 'Content-Type: application/json' -d '{}'
+```
+
+To generate a letter, copy [.env.example](.env.example) to `.env` if needed.
+Set `LITELLM_MODEL` and the matching [provider key](https://docs.litellm.ai/docs/providers).
+The default is `gpt-4o-mini` with `OPENAI_API_KEY`. Restart the server after
+changing the configuration.
+
+## Try one request
+
+This example makes a real model call and may incur a charge.
 
 ```bash
-cp .env.example .env
-# Edit .env and set LITELLM_MODEL and the matching API key
+curl -sS http://127.0.0.1:8000/api/generate \
+  -H 'Content-Type: application/json' \
+  -d '{"company_name":"Example Books","complaint_body":"My new book is missing the last chapter.","complaint_type":"product_quality","karen_level":1}'
 ```
 
-### 3. Run
+| JSON field | Accepted values |
+| --- | --- |
+| `company_name` | Required, 1–200 characters |
+| `complaint_body` | Required, 10–5,000 characters |
+| `complaint_type` | Defaults to `customer_service`. See the [seven categories](app/dependencies/schemas.py). |
+| `karen_level` | Integer from 0 to 5, defaults to 0 |
 
-```bash
-uvicorn app.main:app --reload
-```
+The response contains `complaint`, `company_name` and `karen_level`. HTTP 422
+means validation failed. For HTTP 500, check the model name and server-side
+credentials. Review error details for sensitive information before sharing.
 
-Open http://localhost:8000.
+## Changing the tone
 
-## Deploy to Vercel
+The [Jinja template](app/templates/index.html) displays the slider and posts
+JSON to the [FastAPI route](app/routers/apis.py). The
+[generator](app/services/complaint_generator.py) selects a system prompt for
+the chosen level and calls LiteLLM. Keep the labels, prompt keys and schema
+range aligned when editing the scale.
 
-1. Push this repo to GitHub.
-2. Import the project in the [Vercel dashboard](https://vercel.com/new).
-3. Add environment variables in **Settings → Environment Variables**:
-   - `LITELLM_MODEL` — e.g. `gpt-4o-mini`
-   - The matching API key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, etc.)
-4. Deploy. The `vercel.json` routes all traffic to `api/index.py`.
+| Level | Prompt direction |
+| --- | --- |
+| 0 | Calm, factual and constructive |
+| 1 | Mild frustration and hints of taking business elsewhere |
+| 2 | Clear annoyance and a possible negative review |
+| 3 | Demand a manager and add CAPS for emphasis |
+| 4 | Demand compensation and threaten escalation |
+| 5 | Address the CEO and demand sweeping changes |
 
-> **No Vercel CLI required** — the `vercel.json` config file handles everything.
+## Deployment notes
 
-## Supported Models (via LiteLLM)
+[vercel.json](vercel.json) selects the FastAPI preset. [api/index.py](api/index.py)
+exports the same app as [app/main.py](app/main.py). Configure model credentials
+in the host's environment. Keep [requirements.txt](requirements.txt) aligned
+with [pyproject.toml](pyproject.toml) when changing runtime dependencies.
 
-| Provider   | Example model string          |
-|------------|-------------------------------|
-| OpenAI     | `gpt-4o-mini`, `gpt-4o`       |
-| Anthropic  | `claude-haiku-4-5`            |
-| Gemini     | `gemini/gemini-2.0-flash`     |
-
-Set `LITELLM_MODEL` to any [LiteLLM-supported model](https://docs.litellm.ai/docs/providers).
-
-## Karen Levels
-
-| Level | Name                  | Description                                              |
-|-------|-----------------------|----------------------------------------------------------|
-| 0     | 😊 Politely Disappointed | Calm, professional, factual                           |
-| 1     | 😒 Mildly Frustrated  | Passive-aggressive, hints at leaving                     |
-| 2     | 😤 Noticeably Upset   | Clear frustration, mentions negative reviews             |
-| 3     | 😡 Full Karen Mode    | DEMANDS manager, CAPS emphasis, social media threats     |
-| 4     | 🤬 Nuclear Option     | Lawyers, BBB, community Facebook groups, demands comp    |
-| 5     | 💥 PEAK KAREN         | CEO addressed directly, national media, near-biblical    |
-
-## Project Structure
-
-```
-karenizer/
-├── api/
-│   └── index.py                  # Vercel entry point
-├── app/
-│   ├── main.py                   # FastAPI app
-│   ├── config.py                 # Env-var settings
-│   ├── routers/
-│   │   ├── apis.py               # POST /api/generate
-│   │   └── main_routes.py        # GET /
-│   ├── services/
-│   │   └── complaint_generator.py  # LiteLLM logic
-│   ├── dependencies/
-│   │   └── schemas.py            # Pydantic request/response models
-│   └── templates/
-│       └── index.html            # Single-page UI
-├── vercel.json
-├── requirements.txt              # For Vercel runtime
-└── pyproject.toml                # uv project config
-```
+The generator has no authentication or rate limits and the app allows all
+origins. Restrict access and set a provider spending limit before making the
+endpoint public.
